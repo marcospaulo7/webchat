@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Chat Multiusuario</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/milligram/1.4.1/milligram.min.css">
+    <style>
+        body { background: #f7f7f7; }
+        #chat-container { max-width: 900px; margin: 40px auto; background: #fff; padding: 20px; border-radius: 6px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08); }
+        #chat-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+        #messages-section { display: flex; flex-direction: column; }
+        #messages { list-style: none; padding: 0; margin: 20px 0; max-height: 400px; overflow-y: auto; border: 1px solid #ddd; border-radius: 4px; }
+        #messages li { padding: 8px 12px; border-bottom: 1px solid #eee; }
+        #messages li:last-child { border-bottom: none; }
+        #messages li.join, #messages li.leave { font-style: italic; color: gray; }
+        .connection-controls, .message-controls { display: flex; gap: 10px; }
+        .connection-controls { margin-top: 10px; }
+        .message-controls { margin-top: auto; }
+        #online-users-panel { border: 1px solid #ddd; border-radius: 4px; padding: 15px; max-height: 400px; overflow-y: auto; }
+        #online-users-panel h3 { margin-top: 0; }
+        #online-users { list-style: none; padding: 0; margin: 0; }
+        #online-users li { padding: 6px 0; border-bottom: 1px solid #eee; }
+        #online-users li:last-child { border-bottom: none; }
+        @media (max-width: 768px) {
+            #chat-layout { grid-template-columns: 1fr; }
+            .connection-controls, .message-controls { flex-direction: column; }
+            .message-controls button, .connection-controls button { width: 100%; }
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+</head>
+<body>
+    <div id="chat-container">
+        <h2>Chat Multiusuario</h2>
+        <div class="connection-controls">
+            <input type="text" id="username" placeholder="Digite seu nome">
+            <button id="connectBtn">Entrar</button>
+        </div>
+        <div id="chat-layout">
+            <div id="messages-section">
+                <ul id="messages"></ul>
+                <div class="message-controls">
+                    <input type="text" id="message" placeholder="Digite sua mensagem" disabled>
+                    <button id="sendBtn" disabled>Enviar</button>
+                </div>
+            </div>
+            <aside id="online-users-panel">
+                <h3>Usuarios Online</h3>
+                <ul id="online-users"></ul>
+            </aside>
+        </div>
+    </div>
+
+    <script>
+        let stompClient = null;
+        let username = null;
+        const onlineUsers = new Set();
+
+        const connectBtn = document.getElementById('connectBtn');
+        const sendBtn = document.getElementById('sendBtn');
+        const messageInput = document.getElementById('message');
+        const usernameInput = document.getElementById('username');
+        const messagesList = document.getElementById('messages');
+        const onlineUsersList = document.getElementById('online-users');
+
+        connectBtn.addEventListener('click', () => {
+            username = usernameInput.value.trim();
+            if(!username) return alert('Digite seu nome!');
+
+            const socket = new SockJS('http://localhost:8080/ws');
+            stompClient = Stomp.over(socket);
+
+            stompClient.connect({}, function(frame) {
+                messageInput.disabled = false;
+                sendBtn.disabled = false;
+                connectBtn.disabled = true;
+                usernameInput.disabled = true;
+
+                stompClient.subscribe('/topic/public', function(messageOutput) {
+                    showMessage(JSON.parse(messageOutput.body));
+                });
+
+                stompClient.send('/app/chat.register', {}, JSON.stringify({ sender: username, type: 'JOIN' }));
+                addOnlineUser(username);
+            });
+        });
+
+        sendBtn.addEventListener('click', () => {
+            const messageContent = messageInput.value.trim();
+            if(!messageContent) return;
+
+            const chatMessage = {
+                sender: username,
+                content: messageContent,
+                type: 'CHAT'
+            };
+
+            stompClient.send('/app/chat.send', {}, JSON.stringify(chatMessage));
+            messageInput.value = '';
+        });
+
+        function showMessage(message) {
+            handlePresence(message);
+
+            const li = document.createElement('li');
+
+            if(message.type === 'JOIN') {
+                li.textContent = message.sender + ' entrou no chat!';
+                li.classList.add('join');
+            } else if(message.type === 'LEAVE') {
+                li.textContent = message.sender + ' saiu do chat!';
+                li.classList.add('leave');
+            } else {
+                li.textContent = message.sender + ': ' + message.content;
+            }
+
+            messagesList.appendChild(li);
+            messagesList.scrollTop = messagesList.scrollHeight;
+        }
+
+        function handlePresence(message) {
+            if(!message) return;
+
+            if(Array.isArray(message.onlineUsers)) {
+                syncOnlineUsers(message.onlineUsers);
+            }
+
+            if(!message.sender) return;
+
+            if(message.type === 'JOIN') {
+                addOnlineUser(message.sender);
+            } else if(message.type === 'LEAVE') {
+                removeOnlineUser(message.sender);
+            } else if(message.type === 'CHAT') {
+                addOnlineUser(message.sender);
+            }
+        }
+
+        function addOnlineUser(name) {
+            if(!name || onlineUsers.has(name)) return;
+            onlineUsers.add(name);
+            renderOnlineUsers();
+        }
+
+        function removeOnlineUser(name) {
+            if(!name) return;
+            if(onlineUsers.delete(name)) {
+                renderOnlineUsers();
+            }
+        }
+
+        function syncOnlineUsers(users) {
+            onlineUsers.clear();
+            (users || []).filter(Boolean).forEach(user => onlineUsers.add(user));
+            renderOnlineUsers();
+        }
+
+        function renderOnlineUsers() {
+            onlineUsersList.innerHTML = '';
+            Array.from(onlineUsers).sort().forEach(user => {
+                const li = document.createElement('li');
+                li.textContent = user;
+                onlineUsersList.appendChild(li);
+            });
+        }
+
+        window.addEventListener('beforeunload', function() {
+            if(stompClient && stompClient.connected) {
+                stompClient.send('/app/chat.send', {}, JSON.stringify({ sender: username, type: 'LEAVE' }));
+            }
+            removeOnlineUser(username);
+        });
+    </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
