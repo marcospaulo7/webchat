@@ -1,4 +1,4 @@
-package com.webchat.demo;
+package com.webchat.demo.service;
 
 import org.springframework.stereotype.Component;
 
@@ -30,4 +30,3 @@ public class OnlineUserRegistry {
         return result;
     }
 }
-

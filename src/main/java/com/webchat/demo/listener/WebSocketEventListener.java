@@ -1,5 +1,11 @@
-package com.webchat.demo;
+package com.webchat.demo.listener;
 
+import com.webchat.demo.model.ChatMessage;
+import com.webchat.demo.model.MessageType;
+import com.webchat.demo.model.PresenceAction;
+import com.webchat.demo.model.PresenceUpdate;
+import com.webchat.demo.service.ChatService;
+import com.webchat.demo.service.OnlineUserRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -16,6 +22,7 @@ public class WebSocketEventListener {
 
     private final SimpMessageSendingOperations messagingTemplate;
     private final OnlineUserRegistry onlineUserRegistry;
+    private final ChatService chatService;
 
     @EventListener
     public void handleWebSocketConnectListener(SessionConnectedEvent event) {
@@ -35,10 +42,22 @@ public class WebSocketEventListener {
             var chatMessage = ChatMessage.builder()
                     .type(MessageType.LEAVE)
                     .sender(username)
-                    .onlineUsers(onlineUserRegistry.snapshot())
                     .build();
 
+            chatService.saveMessage(chatMessage);
+
             messagingTemplate.convertAndSend("/topic/public", chatMessage);
+            broadcastPresence(PresenceAction.LEAVE, username);
         }
+    }
+
+    private void broadcastPresence(PresenceAction action, String username) {
+        var update = PresenceUpdate.builder()
+                .action(action)
+                .username(username)
+                .onlineUsers(onlineUserRegistry.snapshot())
+                .build();
+
+        messagingTemplate.convertAndSend("/topic/presence", update);
     }
 }

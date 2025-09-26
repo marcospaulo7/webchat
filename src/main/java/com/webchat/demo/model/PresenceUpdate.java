@@ -1,4 +1,4 @@
-package com.webchat.demo;
+package com.webchat.demo.model;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,9 +13,8 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
-public class ChatMessage {
-    private MessageType type;
-    private String content;
-    private String sender;
+public class PresenceUpdate {
+    private PresenceAction action;
+    private String username;
     private List<String> onlineUsers;
 }
